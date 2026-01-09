@@ -1,0 +1,189 @@
+#include <Arduino.h>
+
+void brakeMotor();
+
+#define EN1 PA8
+#define IN1 PB12
+#define IN2 PB13
+
+#define BTN_32CM PB6
+#define BTN_5CM  PB7
+
+#define TRIG_PIN PB4
+#define ECHO_PIN PB5
+
+const int PWM_MIN_UP    = 70;
+const int PWM_MAX_UP    = 160;
+const int PWM_MIN_DOWN  = 25;
+const int PWM_MAX_DOWN  = 70;
+
+float target = -1;
+bool targetReached = false;
+
+unsigned long startTime = 0;
+bool timingActive = false;
+
+long durasi;
+float jarak;
+float jarakFilter = 0;
+
+float Kp = 6.0;
+float Ki = 0.10;
+float Kd_up   = 3.0;
+float Kd_down = 3.0;
+
+float error, lastError = 0;
+float integral = 0;
+float derivative;
+float pidOutput;
+
+unsigned long lastTime = 0;
+
+bool lastBtn32 = HIGH;
+bool lastBtn5  = HIGH;
+
+void setup() {
+  Serial.begin(115200);
+
+  pinMode(EN1, OUTPUT);
+  pinMode(IN1, OUTPUT);
+  pinMode(IN2, OUTPUT);
+
+  pinMode(BTN_32CM, INPUT_PULLUP);
+  pinMode(BTN_5CM, INPUT_PULLUP);
+
+  pinMode(TRIG_PIN, OUTPUT);
+  pinMode(ECHO_PIN, INPUT);
+
+  analogWriteResolution(8);
+  analogWriteFrequency(20000);
+
+  brakeMotor();
+}
+
+void loop() {
+
+  bool btn32 = digitalRead(BTN_32CM);
+  bool btn5  = digitalRead(BTN_5CM);
+
+  if (lastBtn32 == HIGH && btn32 == LOW) {
+    target = 30.0;
+    integral = 0;
+    lastError = 0;
+    targetReached = false;
+    startTime = millis();
+    timingActive = true;
+    Serial.println("Target = 30 cm");
+  }
+
+  if (lastBtn5 == HIGH && btn5 == LOW) {
+    target = 5.0;
+    integral = 0;
+    lastError = 0;
+    targetReached = false;
+    startTime = millis();
+    timingActive = true;
+    Serial.println("Target = 5 cm");
+  }
+
+  lastBtn32 = btn32;
+  lastBtn5  = btn5;
+
+  if (target < 0) {
+    brakeMotor();
+    return;
+  }
+
+  digitalWrite(TRIG_PIN, LOW);
+  delayMicroseconds(2);
+  digitalWrite(TRIG_PIN, HIGH);
+  delayMicroseconds(10);
+  digitalWrite(TRIG_PIN, LOW);
+
+  durasi = pulseIn(ECHO_PIN, HIGH, 25000);
+  if (durasi == 0) {
+    brakeMotor();
+    return;
+  }
+
+  jarak = durasi * 0.034 / 2.0;
+  jarakFilter = 0.7 * jarakFilter + 0.3 * jarak;
+  jarak = jarakFilter;
+
+  unsigned long now = millis();
+  float dt = (now - lastTime) / 1000.0;
+  if (dt <= 0) dt = 0.01;
+  lastTime = now;
+
+  error = target - jarak;
+
+  integral += error * dt;
+  integral = constrain(integral, -40, 40);
+  if (error < 0) integral *= 0.6;
+
+  derivative = (error - lastError) / dt;
+  float kdActive = (error > 0) ? Kd_up : Kd_down;
+
+  pidOutput = (Kp * error) + (Ki * integral) + (kdActive * derivative);
+  lastError = error;
+
+  float absError = abs(error);
+
+  if (absError < 6.0) pidOutput *= 0.4;
+  if (absError < 3.0) pidOutput *= 0.25;
+
+  if (absError < 2.5) {
+    digitalWrite(IN1, HIGH);
+    digitalWrite(IN2, HIGH);
+    analogWrite(EN1, 40);
+    delay(60);
+  }
+
+  if (absError < 1.2) {
+    brakeMotor();
+
+    if (!targetReached && timingActive) {
+      unsigned long elapsed = millis() - startTime;
+      Serial.println(">> TARGET TERCAPAI <<");
+      Serial.print("Waktu tempuh: ");
+      Serial.print(elapsed);
+      Serial.println(" ms");
+      targetReached = true;
+      timingActive = false;
+    }
+
+    delay(300);
+    return;
+  }
+
+  int pwm = abs(pidOutput);
+
+  if (error > 0) {
+    digitalWrite(IN1, HIGH);
+    digitalWrite(IN2, LOW);
+    pwm = constrain(pwm, PWM_MIN_UP, PWM_MAX_UP);
+  } else {
+    digitalWrite(IN1, LOW);
+    digitalWrite(IN2, HIGH);
+    pwm = constrain(pwm, PWM_MIN_DOWN, PWM_MAX_DOWN);
+  }
+
+  analogWrite(EN1, pwm);
+
+  Serial.print("Jarak: ");
+  Serial.print(jarak);
+  Serial.print(" | Error: ");
+  Serial.print(error);
+  Serial.print(" | PWM: ");
+  Serial.print(pwm);
+  Serial.print(" | Arah: ");
+  Serial.println(error > 0 ? "NAIK" : "TURUN");
+
+  delay(30);
+}
+
+void brakeMotor() {
+  digitalWrite(IN1, HIGH);
+  digitalWrite(IN2, HIGH);
+  analogWrite(EN1, 0);
+}
