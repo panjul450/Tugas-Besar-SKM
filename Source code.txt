@@ -6,7 +6,7 @@ void brakeMotor();
 #define IN1 PB12
 #define IN2 PB13
 
-#define BTN_32CM PB6
+#define BTN_30CM PB6
 #define BTN_5CM  PB7
 
 #define TRIG_PIN PB4
@@ -39,7 +39,7 @@ float pidOutput;
 
 unsigned long lastTime = 0;
 
-bool lastBtn32 = HIGH;
+bool lastBtn30 = HIGH;
 bool lastBtn5  = HIGH;
 
 void setup() {
@@ -49,7 +49,7 @@ void setup() {
   pinMode(IN1, OUTPUT);
   pinMode(IN2, OUTPUT);
 
-  pinMode(BTN_32CM, INPUT_PULLUP);
+  pinMode(BTN_30CM, INPUT_PULLUP);
   pinMode(BTN_5CM, INPUT_PULLUP);
 
   pinMode(TRIG_PIN, OUTPUT);
@@ -63,10 +63,10 @@ void setup() {
 
 void loop() {
 
-  bool btn32 = digitalRead(BTN_32CM);
+  bool btn30 = digitalRead(BTN_30CM);
   bool btn5  = digitalRead(BTN_5CM);
 
-  if (lastBtn32 == HIGH && btn32 == LOW) {
+  if (lastBtn30 == HIGH && btn30 == LOW) {
     target = 30.0;
     integral = 0;
     lastError = 0;
@@ -86,7 +86,7 @@ void loop() {
     Serial.println("Target = 5 cm");
   }
 
-  lastBtn32 = btn32;
+  lastBtn30 = btn30;
   lastBtn5  = btn5;
 
   if (target < 0) {
